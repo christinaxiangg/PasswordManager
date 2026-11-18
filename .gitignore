@@ -1,2 +1,4 @@
 /backup/
 /to-do.md
+__pycache__/
+*.py[cod]
