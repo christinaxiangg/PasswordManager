@@ -13,6 +13,18 @@ python password_manager.py
 `password_manager.py` is a thin, backwards-compatible entry point. The
 implementation lives in the `pmapp` package.
 
+## Features
+
+- Encrypted local vault with master-password authentication and password change
+- Add, edit, view, delete and search credentials; sort by clicking any column
+  heading (click again to reverse the order)
+- Secure password generator with configurable length and character sets
+- Auto-fill for supported sites, and copy/show controls for credentials
+- Clipboard auto-clear 30 seconds after a copy, only if the clipboard still
+  holds the copied value (set `ClipboardService(clear_delay_ms=0)` to disable)
+- Encrypted or plaintext export/import, inactivity lock and tracked-dialog
+  clean-up on logout
+
 ## Project structure
 
 | Module | Responsibility |

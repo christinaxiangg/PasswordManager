@@ -96,6 +96,26 @@ class LoginView:
         self.frame.destroy()
 
 
+def _sort_key(entry: PasswordEntry, column: str) -> str:
+    """Return a case-insensitive sort key for one table column."""
+    return str(getattr(entry, column.lower(), "") or "").lower()
+
+
+def sort_entries(
+    entries: Dict[str, PasswordEntry],
+    column: str,
+    reverse: bool = False,
+) -> Dict[str, PasswordEntry]:
+    """Order *entries* by *column*; unknown columns keep insertion order."""
+    if column not in MainView.COLUMNS:
+        return dict(entries)
+    return dict(sorted(
+        entries.items(),
+        key=lambda item: _sort_key(item[1], column),
+        reverse=reverse,
+    ))
+
+
 class MainView:
     """Toolbar, credential table, action buttons and status bar."""
 
@@ -113,6 +133,9 @@ class MainView:
         self.parent = parent
         self.theme = theme
         self.search_var = tk.StringVar()
+        self._entries: Dict[str, PasswordEntry] = {}
+        self._sort_column: Optional[str] = None
+        self._sort_reverse = False
         self.search_var.trace_add(
             "write", lambda *_: commands["search_changed"]()
         )
@@ -147,7 +170,12 @@ class MainView:
         self.tree = ttk.Treeview(list_frame, columns=self.COLUMNS,
                                  show="headings", height=15)
         for col in self.COLUMNS:
-            self.tree.heading(col, text=self.COL_LABELS[col])
+            # Default argument captures the column for each heading callback.
+            self.tree.heading(
+                col,
+                text=self.COL_LABELS[col],
+                command=lambda column=col: self.sort_by(column),
+            )
             self.tree.column(col, width=self.COL_WIDTHS[col])
 
         scrollbar = ttk.Scrollbar(list_frame, orient=tk.VERTICAL,
@@ -196,8 +224,16 @@ class MainView:
 
     def set_entries(self, entries: Dict[str, PasswordEntry]) -> None:
         """Replace the table contents with *entries* and update the status."""
+        self._entries = dict(entries)
+        self._render_entries()
+
+    def _render_entries(self) -> None:
+        """Rebuild the table from the cached entries in the current sort order."""
         self.tree.delete(*self.tree.get_children())
-        for entry_id, entry in entries.items():
+        ordered = sort_entries(
+            self._entries, self._sort_column or "", self._sort_reverse
+        )
+        for entry_id, entry in ordered.items():
             self.tree.insert(
                 "", "end",
                 values=(
@@ -206,7 +242,18 @@ class MainView:
                 ),
                 tags=(entry_id,),
             )
-        self.set_status(f"Total passwords: {len(entries)}")
+        self.set_status(f"Total passwords: {len(self._entries)}")
+
+    def sort_by(self, column: str) -> None:
+        """Sort by *column*; clicking the same heading again reverses the order."""
+        if column not in self.COLUMNS:
+            return
+        if self._sort_column == column:
+            self._sort_reverse = not self._sort_reverse
+        else:
+            self._sort_column = column
+            self._sort_reverse = False
+        self._render_entries()
 
     def set_status(self, text: str) -> None:
         self.status_label.config(text=text)

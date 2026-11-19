@@ -12,14 +12,28 @@ from .dependencies import CLIPBOARD_AVAILABLE, pyperclip
 
 
 class ClipboardService:
-    """Copy/paste with a pyperclip fast path and a Tkinter fallback."""
+    """Copy/paste with a pyperclip fast path and a Tkinter fallback.
 
-    def __init__(self, root: tk.Tk, theme) -> None:
+    A successful copy schedules an automatic clipboard clear.  The clipboard
+    is wiped only if it still holds the value we copied, so the user can safely
+    copy something else in the meantime.  Pass ``clear_delay_ms=0`` to disable.
+    """
+
+    DEFAULT_CLEAR_DELAY_MS = 30_000
+
+    def __init__(
+        self,
+        root: tk.Tk,
+        theme,
+        clear_delay_ms: int = DEFAULT_CLEAR_DELAY_MS,
+    ) -> None:
         self.root = root
         self.theme = theme
+        self.clear_delay_ms = clear_delay_ms
+        self._clear_job: Optional[str] = None
 
     def copy(self, text: str, button: Optional[tk.Button] = None) -> None:
-        """Copy *text* and briefly flash *button* on success."""
+        """Copy *text*, briefly flash *button* and schedule an auto-clear."""
         def flash() -> None:
             if button is not None:
                 button.config(text="[OK] Copied!", bg=self.theme.teal)
@@ -32,6 +46,7 @@ class ClipboardService:
             try:
                 pyperclip.copy(text)
                 flash()
+                self._schedule_clear(text)
                 return
             except Exception:
                 pass
@@ -41,6 +56,7 @@ class ClipboardService:
             self.root.clipboard_append(text)
             self.root.update()
             flash()
+            self._schedule_clear(text)
         except Exception as exc:
             messagebox.showerror(
                 "Clipboard Error",
@@ -62,6 +78,52 @@ class ClipboardService:
             messagebox.showerror(
                 "Clipboard Error", f"Could not paste from clipboard.\n\nError: {exc}"
             )
+
+    # ── Automatic clipboard clearing ──────────────────────────────────────
+
+    def _schedule_clear(self, text: str) -> None:
+        """Replace any pending clear with one for the newly copied *text*."""
+        if self.clear_delay_ms <= 0:
+            return
+        self.cancel_pending_clear()
+        self._clear_job = self.root.after(
+            self.clear_delay_ms, lambda: self._clear_if_unchanged(text)
+        )
+
+    def cancel_pending_clear(self) -> None:
+        """Cancel a scheduled clear (e.g. when shutting down)."""
+        if self._clear_job is not None:
+            try:
+                self.root.after_cancel(self._clear_job)
+            except Exception:
+                pass
+            self._clear_job = None
+
+    def _clear_if_unchanged(self, text: str) -> None:
+        self._clear_job = None
+        if self._read_clipboard() != text:
+            return  # the user copied something else; leave their value alone
+        try:
+            if CLIPBOARD_AVAILABLE:
+                try:
+                    pyperclip.copy("")
+                    return
+                except Exception:
+                    pass
+            self.root.clipboard_clear()
+        except Exception:
+            pass
+
+    def _read_clipboard(self) -> Optional[str]:
+        if CLIPBOARD_AVAILABLE:
+            try:
+                return pyperclip.paste()
+            except Exception:
+                pass
+        try:
+            return self.root.clipboard_get()
+        except Exception:
+            return None
 
     def attach_context_menu(self, widget: tk.Widget) -> None:
         """Attach a right-click Paste menu to *widget*."""

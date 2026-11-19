@@ -9,17 +9,20 @@ machines without a display.
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import password_manager as legacy
 from pmapp import (
     CATEGORIES,
+    THEME,
+    ClipboardService,
     CryptoManager,
     PasswordEntry,
     SessionManager,
     VaultModel,
     format_timestamp,
 )
+from pmapp.views import sort_entries
 
 
 class PublicApiTests(unittest.TestCase):
@@ -112,6 +115,81 @@ class SessionManagerTests(unittest.TestCase):
         session = SessionManager(root, 5, lambda: None)
         session.reset_timer()
         root.after.assert_not_called()
+
+
+class ClipboardAutoClearTests(unittest.TestCase):
+    """Copied secrets are wiped unless the user copied something else."""
+
+    def setUp(self) -> None:
+        self.root = MagicMock()
+
+    def _scheduled_callback(self):
+        args, _ = self.root.after.call_args
+        self.assertEqual(args[0], 1000)
+        return args[1]
+
+    def test_clear_after_delay_when_value_unchanged(self) -> None:
+        service = ClipboardService(self.root, THEME, clear_delay_ms=1000)
+        with patch("pmapp.ui_common.CLIPBOARD_AVAILABLE", True), \
+             patch("pmapp.ui_common.pyperclip") as clip:
+            clip.paste.return_value = "secret"
+            service.copy("secret")
+            clip.copy.assert_called_with("secret")
+
+            self._scheduled_callback()()
+            clip.copy.assert_called_with("")
+
+    def test_user_copy_is_preserved(self) -> None:
+        service = ClipboardService(self.root, THEME, clear_delay_ms=1000)
+        with patch("pmapp.ui_common.CLIPBOARD_AVAILABLE", True), \
+             patch("pmapp.ui_common.pyperclip") as clip:
+            clip.paste.return_value = "something else"
+            service.copy("secret")
+            calls_before = clip.copy.call_count
+
+            self._scheduled_callback()()
+            self.assertEqual(clip.copy.call_count, calls_before)
+
+    def test_zero_delay_disables_automatic_clear(self) -> None:
+        service = ClipboardService(self.root, THEME, clear_delay_ms=0)
+        with patch("pmapp.ui_common.CLIPBOARD_AVAILABLE", True), \
+             patch("pmapp.ui_common.pyperclip"):
+            service.copy("secret")
+            self.root.after.assert_not_called()
+
+
+class SortEntriesTests(unittest.TestCase):
+    """Sorting is a pure helper, testable without a Tk window."""
+
+    def setUp(self) -> None:
+        self.entries = {
+            "first": PasswordEntry(
+                website="zebra.com", username="anna", password="p",
+                category="Work", modified="2026-01-01T00:00:00",
+            ),
+            "second": PasswordEntry(
+                website="Alpha.com", username="Zoe", password="p",
+                category="Email", modified="2026-03-01T00:00:00",
+            ),
+        }
+
+    def test_sort_by_column_is_case_insensitive(self) -> None:
+        self.assertEqual(list(sort_entries(self.entries, "Website")),
+                         ["second", "first"])
+        self.assertEqual(list(sort_entries(self.entries, "Username")),
+                         ["first", "second"])
+
+    def test_reverse_sort(self) -> None:
+        self.assertEqual(list(sort_entries(self.entries, "Modified")),
+                         ["first", "second"])
+        self.assertEqual(
+            list(sort_entries(self.entries, "Modified", reverse=True)),
+            ["second", "first"],
+        )
+
+    def test_unknown_column_keeps_insertion_order(self) -> None:
+        self.assertEqual(list(sort_entries(self.entries, "")),
+                         ["first", "second"])
 
 
 if __name__ == "__main__":
