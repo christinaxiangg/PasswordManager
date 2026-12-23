@@ -131,7 +131,10 @@ class VaultModel:
         q = query.lower()
         return {
             k: v for k, v in self.passwords.items()
-            if q in v.website.lower() or q in v.username.lower()
+            if q in v.website.lower()
+            or q in v.username.lower()
+            or q in v.category.lower()
+            or q in v.notes.lower()
         }
 
     # ── Import / export ───────────────────────────────────────────────────

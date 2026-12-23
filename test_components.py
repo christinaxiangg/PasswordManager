@@ -78,6 +78,25 @@ class VaultModelTests(unittest.TestCase):
         self.assertTrue(self.vault.change_master_password("masterpass1", "newpassword"))
         self.assertTrue(self.vault.authenticate("newpassword"))
 
+    def test_search_matches_website_username_category_and_notes(self) -> None:
+        self.vault.create_vault("masterpass1")
+        self.vault.add_password(PasswordEntry(
+            website="example.com", username="alice", password="pw",
+            category="Work", notes="shared with ops team",
+        ))
+        self.vault.add_password(PasswordEntry(
+            website="other.com", username="bob", password="pw",
+            category="Personal", notes="",
+        ))
+        # matches website / username (existing behaviour)
+        self.assertEqual(len(self.vault.search_passwords("EXAMPLE")), 1)
+        self.assertEqual(len(self.vault.search_passwords("alice")), 1)
+        # matches category and notes (new behaviour)
+        self.assertEqual(len(self.vault.search_passwords("work")), 1)
+        self.assertEqual(len(self.vault.search_passwords("ops team")), 1)
+        # no match
+        self.assertEqual(len(self.vault.search_passwords("nomatch")), 0)
+
     def test_failed_import_reports_a_reason(self) -> None:
         bad_file = Path(self.tmp.name) / "bad.json"
         bad_file.write_text("not valid json")
